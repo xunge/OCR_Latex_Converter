@@ -236,27 +236,93 @@ def cleanup_model_output(text: str) -> str:
 
 def get_images_from_path(input_path: str, pdf_config: PdfConfig) -> Tuple[List[Image.Image], int]:
     """
-    Gets a list of PIL images from a local file path (image or PDF).
+    Gets a list of PIL images from a local file path (image, PDF, or folder).
     Returns a tuple of (list_of_images, actual_start_page).
     For single images, actual_start_page is 1.
+    For folders, processes all PDF and image files in the folder.
     """
+    import glob
+
     if not os.path.exists(input_path):
-        raise FileNotFoundError(f"Input file not found at: {input_path}")
+        raise FileNotFoundError(f"Input path not found at: {input_path}")
 
-    _, extension = os.path.splitext(input_path)
-    extension = extension.lower()
+    # Check if input_path is a directory
+    if os.path.isdir(input_path):
+        logging.info(f"Processing folder: {input_path}")
 
-    if extension == ".pdf":
-        logging.info(f"Reading PDF from path: {input_path}")
-        with open(input_path, "rb") as f:
-            pdf_bytes = f.read()
-        # pdf_to_images now returns a tuple
-        return pdf_to_images(pdf_bytes, pdf_config.first_page, pdf_config.last_page)
-    elif extension in [".png", ".jpg", ".jpeg", ".bmp", ".webp"]:
-        logging.info(f"Reading image from path: {input_path}")
-        return [Image.open(input_path).convert("RGB")], 1
+        # Find all PDF and image files in the folder
+        file_patterns = ['*.pdf', '*.PDF', '*.png', '*.PNG', '*.jpg', '*.JPG', '*.jpeg', '*.JPEG', '*.bmp', '*.BMP', '*.webp', '*.WEBP']
+        all_files = []
+        for pattern in file_patterns:
+            found_files = glob.glob(os.path.join(input_path, pattern))
+            all_files.extend(found_files)
+            logging.info(f"Pattern {pattern} found {len(found_files)} files: {[os.path.basename(f) for f in found_files]}")
+
+        if not all_files:
+            raise ValueError(f"No supported files found in folder: {input_path}")
+
+        # Sort files for consistent processing order
+        all_files = sorted(all_files)
+        logging.info(f"Total files to process: {len(all_files)}")
+        logging.info(f"Files: {[os.path.basename(f) for f in all_files]}")
+
+        # Process all files
+        all_images = []
+        actual_start_page = 1
+        processed_files = 0
+
+        for file_path in all_files:
+            try:
+                _, extension = os.path.splitext(file_path)
+                extension = extension.lower()
+                filename = os.path.basename(file_path)
+
+                logging.info(f"Processing file {processed_files + 1}/{len(all_files)}: {filename} ({extension})")
+
+                if extension == ".pdf":
+                    logging.info(f"Reading PDF from path: {file_path}")
+                    with open(file_path, "rb") as f:
+                        pdf_bytes = f.read()
+                    images, start_page = pdf_to_images(pdf_bytes, pdf_config.first_page, pdf_config.last_page)
+                    logging.info(f"PDF {filename} extracted {len(images)} pages, start_page={start_page}")
+                    all_images.extend(images)
+                elif extension in [".png", ".jpg", ".jpeg", ".bmp", ".webp"]:
+                    logging.info(f"Reading image from path: {file_path}")
+                    image = Image.open(file_path).convert("RGB")
+                    all_images.append(image)
+                    logging.info(f"Image {filename} loaded successfully")
+                else:
+                    logging.warning(f"Skipping unsupported file: {filename} ({extension})")
+                    continue
+
+                processed_files += 1
+
+            except Exception as e:
+                logging.error(f"Error processing file {file_path}: {e}", exc_info=True)
+                continue
+
+        if not all_images:
+            raise ValueError(f"No images could be extracted from any files in folder: {input_path}")
+
+        logging.info(f"Successfully processed {processed_files} files and extracted {len(all_images)} total images")
+        return all_images, actual_start_page
+
+    # Handle single file case (existing logic)
     else:
-        raise ValueError(f"Unsupported file extension: {extension}")
+        _, extension = os.path.splitext(input_path)
+        extension = extension.lower()
+
+        if extension == ".pdf":
+            logging.info(f"Reading PDF from path: {input_path}")
+            with open(input_path, "rb") as f:
+                pdf_bytes = f.read()
+            # pdf_to_images now returns a tuple
+            return pdf_to_images(pdf_bytes, pdf_config.first_page, pdf_config.last_page)
+        elif extension in [".png", ".jpg", ".jpeg", ".bmp", ".webp"]:
+            logging.info(f"Reading image from path: {input_path}")
+            return [Image.open(input_path).convert("RGB")], 1
+        else:
+            raise ValueError(f"Unsupported file extension: {extension}")
 
 
 def pdf_to_images(pdf_bytes: bytes, first_page: Optional[int], last_page: Optional[int], dpi: int = 300) -> Tuple[
@@ -592,8 +658,16 @@ def do_path_processing(req: PathProcessingRequest):
 
         
         os.makedirs(req.output_path, exist_ok=True)
-        is_pdf = req.input_path.lower().endswith('.pdf')
-        base_filename = os.path.splitext(os.path.basename(req.input_path))[0]
+
+        # Determine if input is PDF or folder, and generate appropriate base filename
+        if os.path.isdir(req.input_path):
+            is_pdf = False  # Folder input
+            base_filename = os.path.basename(req.input_path.rstrip('/'))
+            if not base_filename:
+                base_filename = "batch_processing"
+        else:
+            is_pdf = req.input_path.lower().endswith('.pdf')
+            base_filename = os.path.splitext(os.path.basename(req.input_path))[0]
 
         page_suffix = f"_{actual_start_page}-{actual_start_page + len(images_to_process) - 1}" if is_pdf and len(
             images_to_process) > 0 else ""
@@ -685,6 +759,82 @@ def do_path_processing(req: PathProcessingRequest):
 
 
 # =================== API Endpoints ===================
+
+# --- Endpoint for creating upload folder ---
+@app.post("/ocr/create_folder")
+async def create_upload_folder(folder_name: str = Form(...)):
+    """Create a new folder in uploads directory."""
+    try:
+        # Sanitize folder name
+        safe_folder_name = re.sub(r'[^\w\-_]', '_', folder_name)[:50].strip('_')
+        if not safe_folder_name:
+            safe_folder_name = "upload"
+
+        # Create full folder path
+        folder_path = os.path.join(UPLOAD_DIR, safe_folder_name)
+
+        # Create directory if it doesn't exist
+        os.makedirs(folder_path, exist_ok=True)
+
+        logging.info(f"Created upload folder: {folder_path}")
+
+        return {
+            "status": "success",
+            "folder_path": folder_path,
+            "folder_name": safe_folder_name
+        }
+
+    except Exception as e:
+        logging.error(f"Error creating folder: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to create folder: {str(e)}")
+
+
+# --- Endpoint for file upload to specific folder ---
+@app.post("/ocr/upload_file_to_folder")
+async def upload_file_to_folder(file: UploadFile, folder_path: str = Form(...)):
+    """Upload a PDF or image file to a specific folder on the server."""
+    try:
+        # Validate folder path
+        if not folder_path.startswith(UPLOAD_DIR):
+            raise HTTPException(status_code=403, detail="Access to this directory is not allowed")
+
+        if not os.path.exists(folder_path):
+            raise HTTPException(status_code=404, detail=f"Folder not found: {folder_path}")
+
+        # Validate file type
+        allowed_extensions = ['.pdf', '.png', '.jpg', '.jpeg', '.bmp', '.webp']
+        file_extension = os.path.splitext(file.filename)[1].lower()
+
+        if file_extension not in allowed_extensions:
+            raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_extension}. Allowed types: {', '.join(allowed_extensions)}")
+
+        # Sanitize filename
+        safe_filename = file.filename
+        if re.search(r'\s', safe_filename):
+            safe_filename = re.sub(r'\s+', '-', safe_filename)
+
+        file_path = os.path.join(folder_path, safe_filename)
+
+        # Save the file
+        file_content = await file.read()
+        with open(file_path, "wb") as f:
+            f.write(file_content)
+
+        logging.info(f"File uploaded and saved to: {file_path}")
+
+        return {
+            "status": "success",
+            "filename": safe_filename,
+            "file_path": file_path,
+            "original_filename": file.filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Error uploading file: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to upload file: {str(e)}")
+
 
 # --- Endpoint for file upload and save ---
 @app.post("/ocr/upload_file")

@@ -1,5 +1,7 @@
 # DeepSeek OCR 客户端使用指南
 
+app.py 文件参考[UNLINEARITY/Atlas-of-Control-and-AI/Deepseek-OCR 配套工具.md](https://github.com/UNLINEARITY/Atlas-of-Control-and-AI/blob/main/src/site/notes/Deepseek-OCR%20%E9%85%8D%E5%A5%97%E5%B7%A5%E5%85%B7.md)
+
 ## 功能概述
 
 这个客户端应用提供了完整的PDF文件上传、处理和结果下载功能。

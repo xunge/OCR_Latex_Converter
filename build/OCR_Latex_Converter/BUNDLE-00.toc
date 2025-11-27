@@ -1,0 +1,3 @@
+([('OCR_Latex_Converter',
+   '/Users/xunge/project/DeepSeek-OCR/DeepSeek-OCR-master/DeepSeek-OCR-vllm/dist/OCR_Latex_Converter',
+   'EXECUTABLE')],)

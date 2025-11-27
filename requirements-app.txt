@@ -1,0 +1,30 @@
+# Frontend Application Dependencies for DeepSeek OCR v2.0
+# These are the dependencies needed for the GUI client application
+
+# Core GUI dependencies
+# tkinter is included with Python installation
+
+# Image processing for clipboard and display
+Pillow>=9.0.0
+
+# HTTP client for API communication
+requests>=2.28.0
+
+# Type hints support (for better code quality)
+typing-extensions>=4.0.0
+
+# Build and packaging dependencies
+pyinstaller>=5.0.0
+
+# Optional development dependencies (uncomment if needed)
+# pytest>=7.0.0
+# pytest-cov>=4.0.0
+# black>=22.0.0
+# flake8>=5.0.0
+
+# Windows-specific enhancements (optional)
+# pywin32>=304
+
+# Note: The following dependencies are for the backend OCR service and are NOT needed for the frontend:
+# transformers, tokenizers, PyMuPDF, img2pdf, einops, easydict, addict, numpy
+# These are used by the server-side OCR processing, not the client GUI application.
